@@ -21,8 +21,15 @@ class DownloadManager {
         let copyrightlink: String
     }
     
+    /// No cache: the images are saved to disk anyway, the shared cache would also keep them in memory.
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
+    
     private static func downloadData(from url: URL) async throws-> DownloadResponse {
-        let (data, urlResponse) = try await URLSession.shared.data(from: url)
+        let (data, urlResponse) = try await session.data(from: url)
         try checkStatus(urlResponse)
         return DownloadResponse(data: data, urlResponse: urlResponse)
     }
@@ -36,7 +43,7 @@ class DownloadManager {
     private static func downloadHttpHead(from url: URL) async throws -> DownloadResponse {
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "HEAD"
-        let (data, urlResponse) = try await URLSession.shared.data(for: urlRequest)
+        let (data, urlResponse) = try await session.data(for: urlRequest)
         try checkStatus(urlResponse)
         return DownloadResponse(data: data, urlResponse: urlResponse)
     }

@@ -155,16 +155,10 @@ class MenuController: NSObject {
         guard let menu = menu else { return }
         
         let descriptor = descriptors[safe: newSelectedDescriptorIndex]
-        Task {
-            guard let descriptor else { return }
-            do {
-                let imageData = try await descriptor.image.loadFromDisk()
-                await MainActor.run { [weak self] in
-                    self?.imageSelectorView.imageView.image = NSImage(data: imageData)
-                }
-            } catch {
-                logger.error("Failed to load image from disk: \(String(describing: descriptor), privacy: .public)")
-            }
+        // The menu is 300 pt wide, so 600 px is sharp on Retina displays.
+        imageSelectorView.imageView.image = descriptor?.image.loadThumbnail(maxPixelSize: 600)
+        if let descriptor, imageSelectorView.imageView.image == nil {
+            logger.error("Failed to load image from disk: \(descriptor.image.downloadPath.path, privacy: .public)")
         }
         
         let textItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")

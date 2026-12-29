@@ -6,6 +6,7 @@
 //
 
 import AppKit
+import ImageIO
 
 class Image {
     enum Error: Swift.Error {
@@ -23,8 +24,17 @@ class Image {
         self.fileName = descriptor.startDate + ".jpg"
     }
     
-    func loadFromDisk() async throws -> Data {
-        return try Data(contentsOf: downloadPath)
+    /// A small preview. Decoding the full 4K image would take over 30 MB of memory.
+    func loadThumbnail(maxPixelSize: Int) -> NSImage? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ]
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(downloadPath as CFURL, sourceOptions),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return NSImage(cgImage: thumbnail, size: .zero)
     }
     
     func downloadAndSaveToDisk() async throws {
