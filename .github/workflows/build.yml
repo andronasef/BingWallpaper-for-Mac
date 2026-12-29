@@ -2,6 +2,7 @@ name: Build Check
 
 # Tests, builds and briefly runs the app to catch breakage before you tag a release.
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
