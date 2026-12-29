@@ -23,8 +23,16 @@ public final class ImageDescriptor: NSManagedObject {
         imageDescriptor.endDate = entry.enddate
         imageDescriptor.imageUrl = URL(string: "https://www.bing.com" + entry.url.replacingOccurrences(of: "1920x1080", with: "UHD"))!
         imageDescriptor.descriptionString = entry.copyright
-        imageDescriptor.copyrightUrl = URL(string: entry.copyrightlink)!
+        imageDescriptor.copyrightUrl = copyrightUrl(from: entry.copyrightlink)
         return imageDescriptor
+    }
+    
+    /// Bing sometimes sends an empty or "javascript:" link.
+    static func copyrightUrl(from link: String) -> URL {
+        guard let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased()) else {
+            return URL(string: "https://www.bing.com")!
+        }
+        return url
     }
 }
 

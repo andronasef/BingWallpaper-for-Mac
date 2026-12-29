@@ -8,7 +8,7 @@ private let logger = Logger(
 )
 
 class WallpaperManager {
-    private var imageDescriptor: ImageDescriptor?
+    private var image: Image?
     static let shared = WallpaperManager()
     
     private init() {
@@ -49,21 +49,21 @@ class WallpaperManager {
     }
     
     func setWallpaper(descriptor: ImageDescriptor) {
-        imageDescriptor = descriptor
+        image = descriptor.image
         updateWallpaperIfNeeded()
     }
     
     private func updateWallpaperIfNeeded() {
-        guard let descriptor = imageDescriptor else { return }
-        let imageUrl = descriptor.image.downloadPath
+        guard let image, image.isOnDisk() else { return }
+        let imageUrl = image.downloadPath
         let workspace = NSWorkspace.shared
         
-        do {
-            for screen in NSScreen.screens {
+        for screen in NSScreen.screens {
+            do {
                 try workspace.setDesktopImageURL(imageUrl, for: screen, options: [:])
+            } catch {
+                logger.error("Failed to set desktop image: \(error.localizedDescription, privacy: .public)")
             }
-        } catch {
-            logger.error("Failed to set desktop image: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

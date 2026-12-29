@@ -50,11 +50,9 @@ class Database {
         let preservedStartDates = allImageDescriptors()
             .map { $0.startDate }
         
-        let imageDescriptors = imageEntries
+        imageEntries
             .filter { imageEntry in preservedStartDates.contains(imageEntry.startdate) == false }
-            .map { image -> ImageDescriptor in
-                ImageDescriptor.instantiate(from: image, in: managedContext)
-            }
+            .forEach { _ = ImageDescriptor.instantiate(from: $0, in: managedContext) }
         
         do {
             try managedContext.save()
@@ -62,7 +60,9 @@ class Database {
             logger.error("Could not save. \(error, privacy: .public), \(error.userInfo, privacy: .public)")
         }
         
-        return imageDescriptors
+        // Include already known entries, their image may be missing because an earlier download failed.
+        let startDates = imageEntries.map { $0.startdate }
+        return allImageDescriptors().filter { startDates.contains($0.startDate) }
     }
     
     

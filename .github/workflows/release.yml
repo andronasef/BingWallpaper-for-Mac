@@ -1,11 +1,10 @@
 name: Release
 
 # Triggered by pushing a version tag, e.g.:
-#   git tag v0.5.0 && git push origin v0.5.0
+#   git tag v1.1 && git push origin v1.1
 #
-# The version is taken from the tag name (v0.5.0 -> 0.5.0) and injected into the
-# Release build. The repo's MARKETING_VERSION in project.pbxproj is intentionally
-# NOT modified/committed back — the tag is the source of truth for the build.
+# The version is taken from the tag name (v1.1 -> 1.1). The DMG is signed with
+# Developer ID and notarized by Apple, so macOS opens it without warnings.
 on:
   push:
     tags:
@@ -17,56 +16,52 @@ permissions:
 jobs:
   release:
     runs-on: macos-latest
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Derive version from tag
-        id: version
+      - name: Test
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Building version $VERSION (build ${GITHUB_RUN_NUMBER})"
+          xcodebuild test -quiet \
+            -project BingWallpaper.xcodeproj -scheme BingWallpaperTests \
+            -destination 'platform=macOS' -derivedDataPath build \
+            CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
 
-      - name: Build (Release, unsigned)
+      - name: Import Developer ID certificate
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
         run: |
           set -euo pipefail
-          xcodebuild clean build \
-            -project BingWallpaper.xcodeproj \
-            -target BingWallpaper \
-            -configuration Release \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            MARKETING_VERSION="$VERSION" \
-            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}"
+          keychain="$RUNNER_TEMP/build.keychain-db"
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          trap 'rm -f "$RUNNER_TEMP/cert.p12"' EXIT
+          printf '%s' "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
 
-      - name: Create .zip and .pkg
+      - name: Build, sign and notarize
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          cd ./build/Release/
-
-          # ZIP
-          zip -r "../../BingWallpaper_${VERSION}.zip" ./BingWallpaper.app
-
-          # PKG (uses preinstall/postinstall from ReleaseUtils)
-          pkgbuild --component BingWallpaper.app \
-                   --scripts ../../ReleaseUtils/ \
-                   --install-location /Applications \
-                   "../../BingWallpaper_${VERSION}.pkg"
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: scripts/package.sh "${GITHUB_REF_NAME#v}"
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          set -euo pipefail
-          gh release create "$GITHUB_REF_NAME" \
-            --title "v${VERSION}" \
-            --generate-notes \
-            "BingWallpaper_${VERSION}.zip" \
-            "BingWallpaper_${VERSION}.pkg"
+          gh release create "$GITHUB_REF_NAME" dist/*.dmg \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "BingWallpaper $GITHUB_REF_NAME" --generate-notes
+
+      - name: Remove signing material
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/build.keychain-db" || true

@@ -9,11 +9,11 @@ private let logger = Logger(
 
 protocol UpdateManagerDelegate: AnyObject {
     @MainActor
-    func downloadedNewImage()
+    func didUpdateImages(hasNewImages: Bool)
 }
 
 final class UpdateManager: @unchecked Sendable {
-    private static let ACTIVITY_IDENTIFIER = "com.2h4u.BingWallpaper.update"
+    private static let ACTIVITY_IDENTIFIER = "com.andronasef.BingWallpaper.update"
 
     weak var delegate: UpdateManagerDelegate?
     private let settings = Settings()
@@ -52,8 +52,8 @@ final class UpdateManager: @unchecked Sendable {
         scheduler.interval = nextFetchInterval
         scheduler.tolerance = min(nextFetchInterval / 2, 60 * 30)
         scheduler.qualityOfService = .utility
-        scheduler.schedule { completion in
-            Task { @MainActor [weak self] in
+        scheduler.schedule { [weak self] completion in
+            Task { @MainActor in
                 guard let self = self else {
                     completion(.finished)
                     return
@@ -113,32 +113,39 @@ final class UpdateManager: @unchecked Sendable {
                 return
             }
 
-           let descriptors = Database.instance.updateImageDescriptors(from: imageEntries)
+            // Skip entries that cleanup() would delete again right away.
+            let oldestDateStringToKeep = self?.settings.oldestDateStringToKeep() ?? ""
+            let descriptors = Database.instance.updateImageDescriptors(
+                from: imageEntries.filter { $0.startdate > oldestDateStringToKeep }
+            )
 
-           let newDescriptors = descriptors
-                .filter { $0.image.isOnDisk() == false }
-
-            for descriptor in newDescriptors {
+            var hasNewImages = false
+            var hasFailedDownloads = false
+            for descriptor in descriptors where descriptor.image.isOnDisk() == false {
                 do {
                     try await descriptor.image.downloadAndSaveToDisk()
+                    hasNewImages = true
                 } catch {
+                    hasFailedDownloads = true
                     logger.error("Failed to download and store image \(descriptor.imageUrl, privacy: .public) with error: \(error.localizedDescription, privacy: .public)")
                 }
             }
 
             await MainActor.run { [weak self] in
                 guard let self = self else { return }
-                self.settings.lastUpdate = Date()
-                self.consecutiveFailures = 0
                 self.cleanup()
-                if newDescriptors.isEmpty == false {
-                    self.delegate?.downloadedNewImage()
-                }
+                self.delegate?.didUpdateImages(hasNewImages: hasNewImages)
 
                 let completion = self.pendingCompletion
                 self.pendingCompletion = nil
                 completion?(.finished)
 
+                if hasFailedDownloads {
+                    self.scheduleRetryAfterFailure()
+                    return
+                }
+                self.settings.lastUpdate = Date()
+                self.consecutiveFailures = 0
                 self.scheduleNextActivity()
             }
         }

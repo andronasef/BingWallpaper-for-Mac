@@ -5,19 +5,22 @@
 //  Created by Laurenz Lazarus on 23.03.24.
 //
 
-import Foundation
+import AppKit
 
 class Image {
     enum Error: Swift.Error {
         case missingDescriptor
     }
     
-    let downloadPath: URL
+    private let fileName: String
+    var downloadPath: URL {
+        return Settings().imageDownloadPath.appendingPathComponent(fileName)
+    }
     private weak var descriptor: ImageDescriptor?
     
     init(descriptor: ImageDescriptor) {
         self.descriptor = descriptor
-        self.downloadPath = FileHandler.defaultBingWallpaperDirectory().appendingPathComponent(descriptor.startDate + ".jpg")
+        self.fileName = descriptor.startDate + ".jpg"
     }
     
     func loadFromDisk() async throws -> Data {
@@ -29,15 +32,11 @@ class Image {
             throw Error.missingDescriptor
         }
         let imageData = try await DownloadManager.downloadBinary(from: descriptor.imageUrl)
+        guard NSImage(data: imageData) != nil else { throw ImageError.dataNotValid }
         try FileHandler.saveImageDataToDisk(imageData: imageData, toUrl: downloadPath)
     }
     
-    static func isSavedToDisk(descriptor: ImageDescriptor) -> Bool {
-        let imagePath = FileHandler.defaultBingWallpaperDirectory() + "/" + descriptor.startDate + ".jpg"
-        return FileManager.default.fileExists(atPath: imagePath)
-    }
-    
     func isOnDisk() -> Bool {
-        return FileManager.default.fileExists(atPath: downloadPath.relativePath)
+        return FileManager.default.fileExists(atPath: downloadPath.path)
     }
 }

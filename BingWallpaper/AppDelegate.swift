@@ -7,6 +7,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private let menuController = MenuController()
     
     func applicationDidFinishLaunching(_ aNotification: Notification) {
+        // Unit tests run inside the app, they must not download images or change the wallpaper.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return }
+        
         FileHandler.createWallpaperFolderIfNeeded()
         
         let updateManager = UpdateManager()

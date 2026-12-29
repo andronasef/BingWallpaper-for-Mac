@@ -137,9 +137,16 @@ public class Settings {
             return nil
         }
         
+        return Settings.bingDateString(from: oldestDateToKeep)
+    }
+    
+    /// Same format as Bing's `startdate`. The fixed locale matters: with e.g. Arabic digits or a
+    /// Buddhist calendar the string comparison would treat every image as expired.
+    static func bingDateString(from date: Date) -> String {
         let dateFormatter = DateFormatter()
+        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
         dateFormatter.dateFormat = "yyyyMMdd"
-        return dateFormatter.string(from: oldestDateToKeep)
+        return dateFormatter.string(from: date)
     }
     
     private static let SM_LOGIN_ENABLED_LEGACY = "SM_LOGIN_ENABLED"

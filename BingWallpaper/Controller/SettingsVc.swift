@@ -79,12 +79,15 @@ class SettingsVc: NSViewController {
         dialog.showsHiddenFiles = false
         dialog.allowsMultipleSelection = false
         dialog.canChooseDirectories = true
+        dialog.canChooseFiles = false
+        dialog.canCreateDirectories = true
         
         if dialog.runModal() == NSApplication.ModalResponse.OK {
             guard let result = dialog.url else { return }
             settings.imageDownloadPath = result
             imagePathButton.title = result.path
             imagePathButton.toolTip = result.path
+            updateManager?.update()
         }
     }
     
@@ -95,9 +98,7 @@ class SettingsVc: NSViewController {
     
     @IBAction func resetDatabaseButtonAction(_ sender: NSButton) {
         logger.info("Resetting Database...")
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "YYYYMMdd"
-        let oldestDateStringToKeep = dateFormatter.string(from: Date())
+        let oldestDateStringToKeep = Settings.bingDateString(from: Date())
         
         do {
            try Database.instance.deleteImageDescriptors(olderThan: oldestDateStringToKeep)
@@ -112,6 +113,8 @@ class SettingsVc: NSViewController {
             alert.runModal()
         }
         
+        // The menu must drop the deleted entries now, the update may fail when offline.
+        updateManager?.delegate?.didUpdateImages(hasNewImages: false)
         updateManager?.update()
     }
     

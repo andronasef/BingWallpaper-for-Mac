@@ -148,3 +148,6 @@ Temporary Items
 
 # vim
 *.swp
+
+## Release output
+dist/

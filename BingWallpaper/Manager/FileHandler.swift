@@ -31,26 +31,15 @@ class FileHandler {
         if FileManager.default.fileExists(atPath: bingDir) { return }
         
         do {
-            try FileManager.default.createDirectory(atPath: bingDir, withIntermediateDirectories: false)
+            try FileManager.default.createDirectory(atPath: bingDir, withIntermediateDirectories: true)
         } catch {
             logger.error("Failed to create bing-wallpapers folder with error: \(error.localizedDescription, privacy: .public)")
         }
     }
     
-    static func saveImageToDisk(image: NSImage, toUrl: URL) {
-        guard let tiffRepresentation = image.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiffRepresentation),
-              let imageData = bitmap.representation(using: .jpeg, properties: [:]) else { return }
-        
-        do {
-            try imageData.write(to: toUrl, options: .withoutOverwriting)
-        } catch {
-            logger.error("Failed to save image to disk with error: \(error.localizedDescription, privacy: .public)")
-        }
-    }
-    
     static func saveImageDataToDisk(imageData: Data, toUrl: URL) throws {
-        try imageData.write(to: toUrl, options: .withoutOverwriting)
+        createWallpaperFolderIfNeeded()
+        try imageData.write(to: toUrl, options: .atomic)
     }
     
     static func getSavedImages() -> [URL] {
@@ -73,34 +62,13 @@ class FileHandler {
     
     static func deleteOldImages(oldestDateStringToKeep: String) {
         getSavedImages()
-            .filter { $0.lastPathComponent.replacingOccurrences(of: ".jpg", with: "") <= oldestDateStringToKeep }
+            .filter { isExpiredWallpaper(fileName: $0.lastPathComponent, oldestDateStringToKeep: oldestDateStringToKeep) }
             .forEach { removeImageFromDisk(imagePath: $0) }
     }
     
-    static func savePkgInstallerToDisk(pkgInstaller: Data, appVersion: String) -> URL? {
-        let temporaryDirectoryUrl = pkgInstallerPathUrl(appVersion: appVersion)
-        do {
-            try pkgInstaller.write(to: temporaryDirectoryUrl)
-        } catch {
-            logger.error("Failed to save pkg installer to disk with error: \(error.localizedDescription, privacy: .public)")
-            return nil
-        }
-        
-        return temporaryDirectoryUrl
-    }
-    
-    static func pkgInstallerAlreadyDownloaded(appVersion: String) -> URL? {
-        let temporaryDirectoryUrl = pkgInstallerPathUrl(appVersion: appVersion)
-        if FileManager.default.fileExists(atPath: temporaryDirectoryUrl.relativePath) == true {
-            return temporaryDirectoryUrl
-        }
-        
-        return nil
-    }
-    
-    static func pkgInstallerPathUrl(appVersion: String) -> URL {
-        var temporaryDirectoryUrl = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-        temporaryDirectoryUrl.appendPathComponent("BingWallpaper_" + appVersion + ".pkg")
-        return temporaryDirectoryUrl
+    /// The download folder can be any folder the user picked, so only files named like ours (yyyyMMdd.jpg) may be deleted.
+    static func isExpiredWallpaper(fileName: String, oldestDateStringToKeep: String) -> Bool {
+        guard fileName.range(of: "^[0-9]{8}\\.jpg$", options: .regularExpression) != nil else { return false }
+        return fileName.prefix(8) <= oldestDateStringToKeep
     }
 }

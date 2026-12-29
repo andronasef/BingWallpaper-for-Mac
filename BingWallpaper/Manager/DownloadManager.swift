@@ -23,13 +23,21 @@ class DownloadManager {
     
     private static func downloadData(from url: URL) async throws-> DownloadResponse {
         let (data, urlResponse) = try await URLSession.shared.data(from: url)
+        try checkStatus(urlResponse)
         return DownloadResponse(data: data, urlResponse: urlResponse)
+    }
+    
+    private static func checkStatus(_ response: URLResponse) throws {
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
     }
     
     private static func downloadHttpHead(from url: URL) async throws -> DownloadResponse {
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "HEAD"
         let (data, urlResponse) = try await URLSession.shared.data(for: urlRequest)
+        try checkStatus(urlResponse)
         return DownloadResponse(data: data, urlResponse: urlResponse)
     }
     
@@ -37,16 +45,6 @@ class DownloadManager {
         // TODO: @2h4u: idx is the start index of the batch of image descriptors that is downloaded, maybe add support for it so more images from the past can be used?
         let response = try await downloadData(from: URL(string: "https://www.bing.com/HPImageArchive.aspx?format=js&n=\(numberOfImages)&idx=0")!)
         return try JSONDecoder().decode(ImageArchive.self, from: response.data).images
-    }
-    
-    static func downloadHtml(from url: URL) async -> String? {
-        do {
-            let response = try await downloadData(from: url)
-            return String(data: response.data, encoding: .utf8)
-        } catch let error {
-            logger.error("Failed to download HTML from \(url.absoluteString, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            return nil
-        }
     }
     
     static func downloadHtmlHeaders(from url: URL) async -> URLResponse? {

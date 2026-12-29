@@ -12,6 +12,7 @@ class MenuController: NSObject {
     private let settings = Settings()
     private var descriptors = [ImageDescriptor]()
     private var selectedDescriptorIndex = 0
+    private var selectedStartDate: String?
     private var imageSelectorView: ImageSelectorView!
     var updateManager: UpdateManager?
     private static let IMAGE_VIEW_TAG = 6
@@ -23,11 +24,12 @@ class MenuController: NSObject {
     @MainActor
     func setup() {
         guard self.statusItem == nil && self.menu == nil else { return }
-        if settings.hideMenuBarIcon == true { return }
         
-        self.statusItem = createStatusBarItem()
-        self.menu = createMenu()
-        self.statusItem!.menu = menu
+        if settings.hideMenuBarIcon == false {
+            self.statusItem = createStatusBarItem()
+            self.menu = createMenu()
+            self.statusItem!.menu = menu
+        }
         
         showNewestImage()
     }
@@ -97,7 +99,7 @@ class MenuController: NSObject {
     @MainActor
     @objc func checkForAppUpdate(sender: NSMenuItem) {
         Task {
-            await AppUpdateManager.checkForUpdate()
+            await AppUpdateManager.checkForUpdate(notifyUser: true)
         }
     }
     
@@ -143,6 +145,7 @@ class MenuController: NSObject {
     
     private func updateSelectedImage(newSelectedDescriptorIndex: Int) {
         if let descriptor = descriptors[safe: newSelectedDescriptorIndex] {
+            selectedStartDate = descriptor.startDate
             WallpaperManager.shared.setWallpaper(descriptor: descriptor)
         }
     }
@@ -196,9 +199,16 @@ class MenuController: NSObject {
     
     @MainActor
     private func showNewestImage() {
+        selectedStartDate = nil
+        reloadImages()
+    }
+    
+    /// Keeps the selected image if it still exists, otherwise selects the newest one.
+    @MainActor
+    private func reloadImages() {
         self.descriptors = Database.instance.allImageDescriptors()
             .filter { $0.image.isOnDisk() }
-        selectedDescriptorIndex = self.descriptors.firstIndex(where: { $0 == self.descriptors.last }) ?? self.descriptors.endIndex
+        selectedDescriptorIndex = self.descriptors.firstIndex(where: { $0.startDate == selectedStartDate }) ?? max(0, self.descriptors.count - 1)
         updateSelectedImage(newSelectedDescriptorIndex: selectedDescriptorIndex)
     }
 }
@@ -206,8 +216,12 @@ class MenuController: NSObject {
 // MARK: - Delegates
 
 extension MenuController: UpdateManagerDelegate {
-    func downloadedNewImage() {
-        showNewestImage()
+    func didUpdateImages(hasNewImages: Bool) {
+        if hasNewImages {
+            showNewestImage()
+        } else {
+            reloadImages()
+        }
     }
 }
 

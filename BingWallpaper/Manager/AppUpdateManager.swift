@@ -16,110 +16,59 @@ private let logger = Logger(
 
 class AppUpdateManager {
     
-    private static let githubLatestReleaseUrl = URL(string: "https://github.com/2h4u/BingWallpaper-for-Mac/releases/latest")!
-    private static let githubExpandedAssetsPrefix = "https://github.com/2h4u/BingWallpaper-for-Mac/releases/expanded_assets/"
-    private static let githubDomain = "https://github.com"
+    static let githubLatestReleaseUrl = URL(string: "https://github.com/andronasef/BingWallpaper-for-Mac/releases/latest")!
     
     static func currentAppVersion() -> String {
         return Bundle.main.infoDictionary!["CFBundleShortVersionString"] as! String
     }
     
-    static func fetchLatestAppVersionFromGithub() async -> String? {
-        let latestHtmlHeaders = await DownloadManager.downloadHtmlHeaders(from: githubLatestReleaseUrl)
-        return latestHtmlHeaders?.url?.lastPathComponent
+    /// GitHub redirects /releases/latest to /releases/tag/<tag>, or to /releases if there is no release yet.
+    static func version(fromReleaseUrl url: URL?) -> String? {
+        guard let tag = url?.lastPathComponent,
+              tag.range(of: "^v?[0-9]+(\\.[0-9]+)*$", options: .regularExpression) != nil else { return nil }
+        return tag.replacingOccurrences(of: "v", with: "")
     }
     
-    private static func newVersionAvailable(_ currentAppVersion: String, _ latestAppVersion: String) -> Bool {
-        let currentAppVersion = currentAppVersion.replacingOccurrences(of: "v", with: "")
-        let latestAppVersion = latestAppVersion.replacingOccurrences(of: "v", with: "")
-        return currentAppVersion.versionCompare(latestAppVersion) == .orderedAscending
-    }
-    
-    static func checkForUpdate(notifyUserAboutNoNewVersion:Bool = false) async {
-        guard let latestGithubAppVersion = await fetchLatestAppVersionFromGithub() else {
-            logger.error("Failed to fetch latest app version from github")
-            return
-        }
-        
+    static func checkForUpdate(notifyUser: Bool = false) async {
+        let response = await DownloadManager.downloadHtmlHeaders(from: githubLatestReleaseUrl)
         let currentAppVersion = currentAppVersion()
         
-        if newVersionAvailable(currentAppVersion, latestGithubAppVersion) == false {
+        guard let latestAppVersion = version(fromReleaseUrl: response?.url) else {
+            logger.error("Failed to fetch latest app version from github")
+            if notifyUser {
+                await showDialog(message: "Couldn't check for updates", info: "Please check your internet connection and try again.")
+            }
+            return
+        }
+        
+        guard currentAppVersion.versionCompare(latestAppVersion) == .orderedAscending else {
             logger.info("No app update required, \(currentAppVersion, privacy: .public) is already the newest version")
-            
-            if notifyUserAboutNoNewVersion == true {
-                    await showAlreadyUpToDateDialog()
+            if notifyUser {
+                await showDialog(message: "BingWallpaper already up to date", info: "There is no new version of BingWallpaper available")
             }
             return
         }
         
-        if let pkgInstallerPathUrl = FileHandler.pkgInstallerAlreadyDownloaded(appVersion: latestGithubAppVersion) {
-            if await showShouldUpdateNowDialog(currentAppVersion: currentAppVersion, latestAppVersion: latestGithubAppVersion) == true {
-                NSWorkspace.shared.open(pkgInstallerPathUrl)
-            }
-            return
+        if await showShouldUpdateNowDialog(currentAppVersion: currentAppVersion, latestAppVersion: latestAppVersion) {
+            NSWorkspace.shared.open(githubLatestReleaseUrl)
         }
-        
-        
-        guard let pkgInstaller = await downloadLatestInstallerFromGithub(latestGithubAppVersion: latestGithubAppVersion) else {
-            logger.error("Failed to download latest app installer from github")
-            return
-        }
-        
-        guard let pkgInstallerPathUrl = FileHandler.savePkgInstallerToDisk(pkgInstaller: pkgInstaller, appVersion: latestGithubAppVersion) else {
-            return
-        }
-        
-        if await showShouldUpdateNowDialog(currentAppVersion: currentAppVersion, latestAppVersion: latestGithubAppVersion) == true {
-            NSWorkspace.shared.open(pkgInstallerPathUrl)
-        }
-    }
-    
-    static func downloadLatestInstallerFromGithub(latestGithubAppVersion: String) async -> Data? {
-        var githubExpandedAssetsUrl = URL(string: githubExpandedAssetsPrefix)!
-        githubExpandedAssetsUrl.appendPathComponent(latestGithubAppVersion)
-        
-        guard let html = await DownloadManager.downloadHtml(from: githubExpandedAssetsUrl) else { return nil }
-        
-        guard let aHref = html.split(separator: "\n").filter({ line in line.contains(".pkg") && line.contains("/\(latestGithubAppVersion)/")}).first else {
-            assertionFailure("Failed to extract pkg link from latest github release website: \(html)")
-            return nil
-         }
-        
-        let newAppVersionDownloadPostfix = aHref.components(separatedBy: "href=\"").dropFirst().first!.components(separatedBy: "\"").first!
-        
-        var newAppVersionDownloadUrl = URL(string: githubDomain)!
-        newAppVersionDownloadUrl.appendPathComponent(newAppVersionDownloadPostfix)
-
-        return try? await DownloadManager.downloadBinary(from: newAppVersionDownloadUrl)
     }
     
     @MainActor
     private static func showShouldUpdateNowDialog(currentAppVersion: String, latestAppVersion: String) -> Bool {
-        let currentAppVersion = currentAppVersion.replacingOccurrences(of: "v", with: "")
-        let latestAppVersion = latestAppVersion.replacingOccurrences(of: "v", with: "")
         let alert = NSAlert()
         alert.messageText = "New version of BingWallpaper available"
-        alert.informativeText = "Do you want to update now?\nCurrent version: \(currentAppVersion)\nNew version: \(latestAppVersion)"
-        let updateButton = alert.addButton(withTitle: "Upate")
+        alert.informativeText = "Do you want to open the download page?\nCurrent version: \(currentAppVersion)\nNew version: \(latestAppVersion)"
+        alert.addButton(withTitle: "Update")
         alert.addButton(withTitle: "Later")
-        alert.alertStyle = .informational
-        
-        alert.window.defaultButtonCell = updateButton.cell as? NSButtonCell
-        
-        return alert.runModal() == NSApplication.ModalResponse.alertFirstButtonReturn
+        return alert.runModal() == .alertFirstButtonReturn
     }
     
     @MainActor
-    private static func showAlreadyUpToDateDialog() {
+    private static func showDialog(message: String, info: String) {
         let alert = NSAlert()
-        alert.messageText = "BingWallpaper already up to date"
-        alert.informativeText = "There is no new version of BingWallpaper available"
-        let updateButton = alert.addButton(withTitle: "Ok")
-        alert.alertStyle = .informational
-        
-        alert.window.defaultButtonCell = updateButton.cell as? NSButtonCell
-        
+        alert.messageText = message
+        alert.informativeText = info
         alert.runModal()
     }
-    
 }
